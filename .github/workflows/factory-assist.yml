@@ -1,0 +1,73 @@
+# Software Factory: iterate on review feedback.
+#
+# Reusable workflow. A maintainer comments "@claude <request>" on a factory PR
+# or issue and Claude pushes follow-up commits to the same branch. Standard
+# claude-code-action tag mode; it never merges.
+name: factory-assist
+
+on:
+  workflow_call:
+    inputs:
+      model:
+        type: string
+        default: ""
+      trigger_phrase:
+        type: string
+        default: "@claude"
+      setup_script:
+        description: Shell commands run before Claude starts (e.g. "npm ci").
+        type: string
+        default: ""
+      allowed_tools:
+        description: Extra --allowedTools rules, comma separated (e.g. "Bash(npm test:*)").
+        type: string
+        default: ""
+      max_turns:
+        type: number
+        default: 60
+      runs_on:
+        type: string
+        default: ubuntu-latest
+    secrets:
+      ANTHROPIC_API_KEY:
+        required: false
+      CLAUDE_CODE_OAUTH_TOKEN:
+        required: false
+
+jobs:
+  assist:
+    if: >-
+      (github.event_name == 'issue_comment' && contains(github.event.comment.body, inputs.trigger_phrase)) ||
+      (github.event_name == 'pull_request_review_comment' && contains(github.event.comment.body, inputs.trigger_phrase)) ||
+      (github.event_name == 'pull_request_review' && contains(github.event.review.body, inputs.trigger_phrase))
+    runs-on: ${{ inputs.runs_on }}
+    timeout-minutes: 45
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+      actions: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 1
+
+      - name: Project setup
+        if: inputs.setup_script != ''
+        env:
+          SETUP_SCRIPT: ${{ inputs.setup_script }}
+        run: bash -euo pipefail -c "$SETUP_SCRIPT"
+
+      - uses: anthropics/claude-code-action@v1
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          trigger_phrase: ${{ inputs.trigger_phrase }}
+          additional_permissions: |
+            actions: read
+          claude_args: |
+            ${{ inputs.model != '' && format('--model {0}', inputs.model) || '' }}
+            --max-turns ${{ inputs.max_turns }}
+            --disallowedTools "Bash(gh pr merge:*),Bash(gh pr review:*),Bash(gh api:*)"
+            ${{ inputs.allowed_tools != '' && format('--allowedTools "{0}"', inputs.allowed_tools) || '' }}
