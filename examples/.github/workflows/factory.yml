@@ -1,0 +1,42 @@
+# Copy to .github/workflows/factory.yml in the target repository.
+# Pin @v1 (or a commit SHA) once the factory has a release; @main follows the latest.
+name: factory
+
+on:
+  issues:
+    types: [labeled]
+  pull_request:
+    types: [opened, synchronize, ready_for_review, reopened]
+  issue_comment:
+    types: [created]
+  pull_request_review_comment:
+    types: [created]
+
+permissions:
+  contents: write
+  issues: write
+  pull-requests: write
+  actions: read
+  id-token: write
+
+jobs:
+  pipeline:   # issue labeled "factory" -> plan -> implement -> PR
+    if: github.event_name == 'issues'
+    uses: miliev/software-factory/.github/workflows/factory-pipeline.yml@main
+    secrets:
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+    with:
+      setup_script: ""              # e.g. "npm ci"
+      implementer_allowed_tools: "" # e.g. "Bash(npm test:*),Bash(npm run lint:*)"
+
+  review:     # automated review comment on every PR
+    if: github.event_name == 'pull_request'
+    uses: miliev/software-factory/.github/workflows/factory-review.yml@main
+    secrets:
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+
+  assist:     # "@claude please fix ..." on a PR or issue
+    if: github.event_name == 'issue_comment' || github.event_name == 'pull_request_review_comment'
+    uses: miliev/software-factory/.github/workflows/factory-assist.yml@main
+    secrets:
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
